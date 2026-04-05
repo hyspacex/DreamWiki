@@ -1,0 +1,9 @@
+{
+  "id": "dreamwiki",
+  "name": "DreamWiki",
+  "version": "0.1.0",
+  "minAppVersion": "1.5.0",
+  "description": "Compile source documents into an interlinked local knowledge wiki.",
+  "author": "DreamWiki",
+  "isDesktopOnly": true
+}

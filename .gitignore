@@ -1,0 +1,17 @@
+node_modules/
+dist/
+*.tsbuildinfo
+.dreamwiki/
+.obsidian/
+.claude/
+.DS_Store
+.env
+.env.*
+.envrc
+.direnv/
+*.log
+*.pem
+*.key
+*.p12
+*.pfx
+secrets.*

@@ -1,0 +1,91 @@
+.dreamwiki-plan-modal {
+  max-width: 700px;
+}
+
+.dreamwiki-action-card {
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 8px;
+  padding: 12px 16px;
+  margin: 12px 0;
+}
+
+.dreamwiki-action-card h3 {
+  margin: 0 0 4px 0;
+  font-size: 1em;
+}
+
+.dreamwiki-action-meta {
+  color: var(--text-muted);
+  font-size: 0.85em;
+  margin: 0;
+}
+
+.dreamwiki-action-reason {
+  font-style: italic;
+  font-size: 0.85em;
+  color: var(--text-muted);
+}
+
+.dreamwiki-preview {
+  margin-top: 8px;
+  padding: 8px 12px;
+  background: var(--background-secondary);
+  border-radius: 4px;
+  font-size: 0.9em;
+  max-height: 200px;
+  overflow-y: auto;
+}
+
+.dreamwiki-warnings p {
+  color: var(--text-warning);
+  font-size: 0.85em;
+}
+
+.dreamwiki-buttons {
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
+  margin-top: 16px;
+}
+
+.dreamwiki-query-view {
+  padding: 16px;
+}
+
+.dreamwiki-query-input {
+  width: 100%;
+  resize: vertical;
+  margin: 8px 0;
+}
+
+.dreamwiki-query-submit {
+  margin-bottom: 16px;
+}
+
+.dreamwiki-query-result {
+  margin-top: 8px;
+}
+
+.dreamwiki-loading {
+  color: var(--text-muted);
+  font-style: italic;
+}
+
+.dreamwiki-sources {
+  margin-top: 16px;
+  padding-top: 12px;
+  border-top: 1px solid var(--background-modifier-border);
+}
+
+.dreamwiki-sources a {
+  color: var(--text-accent);
+  cursor: pointer;
+}
+
+.dreamwiki-error {
+  color: var(--text-error);
+}
+
+.dreamwiki-warning {
+  color: var(--text-warning);
+}

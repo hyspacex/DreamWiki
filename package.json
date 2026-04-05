@@ -1,0 +1,14 @@
+{
+  "name": "dreamwiki",
+  "version": "0.1.0",
+  "private": true,
+  "description": "DreamWiki compiles source documents into an interlinked local knowledge wiki.",
+  "license": "Apache-2.0",
+  "workspaces": [
+    "packages/*"
+  ],
+  "scripts": {
+    "build": "npm run build --workspace @dreamwiki/core && npm run build --workspace @dreamwiki/cli && npm run build --workspace @dreamwiki/mcp && npm run build --workspace @dreamwiki/obsidian-plugin",
+    "test": "npm run test --workspaces --if-present"
+  }
+}

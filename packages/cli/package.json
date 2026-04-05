@@ -1,0 +1,20 @@
+{
+  "name": "@dreamwiki/cli",
+  "version": "0.1.0",
+  "type": "module",
+  "description": "CLI for compiling and querying DreamWiki vaults.",
+  "license": "Apache-2.0",
+  "bin": {
+    "dreamwiki": "dist/index.js"
+  },
+  "scripts": {
+    "build": "tsc"
+  },
+  "dependencies": {
+    "@dreamwiki/core": "*"
+  },
+  "devDependencies": {
+    "typescript": "^5.7.0",
+    "@types/node": "^22.0.0"
+  }
+}

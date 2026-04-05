@@ -1,0 +1,20 @@
+{
+  "name": "@dreamwiki/obsidian-plugin",
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Obsidian plugin shell for DreamWiki.",
+  "license": "Apache-2.0",
+  "main": "dist/main.js",
+  "scripts": {
+    "build": "node build.mjs"
+  },
+  "dependencies": {
+    "@dreamwiki/core": "*"
+  },
+  "devDependencies": {
+    "obsidian": "^1.7.0",
+    "typescript": "^5.7.0",
+    "@types/node": "^22.0.0",
+    "esbuild": "^0.24.0"
+  }
+}
