@@ -1,0 +1,29 @@
+{
+  "accepted": [
+    {
+      "path": "DreamWiki/concept/trails.md",
+      "action": "create",
+      "title": "Trails",
+      "type": "concept",
+      "wordCount": 20,
+      "content": "Trails are reusable reading or thinking paths that connect notes into a sequence people can revisit and share with others.",
+      "tags": ["hypertext", "navigation"],
+      "confidence": "medium",
+      "related": ["[[Memex]]"],
+      "sources": ["Sources/articles/truncated-json-recovery.md"]
+    }
+  ],
+  "acceptedPaths": [
+    "DreamWiki/concept/trails.md"
+  ],
+  "rejected": [],
+  "warnings": [
+    "JSON appeared truncated, attempted recovery"
+  ],
+  "updatedRegistry": {
+    "slugs": {
+      "concept:trails": "DreamWiki/concept/trails.md"
+    },
+    "aliases": {}
+  }
+}

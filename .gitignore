@@ -1,9 +1,15 @@
 node_modules/
 dist/
+!.claude/skills/dreamwiki/dist/
+!.claude/skills/dreamwiki/dist/dreamwiki-core.mjs
 *.tsbuildinfo
 .dreamwiki/
 .obsidian/
-.claude/
+.claude/*
+!.claude/skills/
+.claude/skills/*
+!.claude/skills/dreamwiki/
+!.claude/skills/dreamwiki/**
 .DS_Store
 .env
 .env.*
@@ -15,3 +21,4 @@ dist/
 *.p12
 *.pfx
 secrets.*
+.gstack/

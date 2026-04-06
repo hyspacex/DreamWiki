@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
+import { parse, stringify } from "yaml";
 import { DEFAULT_SCHEMA } from "./schema.js";
 import { createDependencyGraph, findAffected, recordCompilation, removeSource } from "./deps.js";
 import { createRegistry } from "./registry.js";
@@ -58,44 +59,65 @@ export function walkDir(dir: string, callback: (filePath: string) => void): void
   }
 }
 
-export function parseArticle(relativePath: string, content: string): Article {
-  const frontmatterMatch = content.match(/^---\n([\s\S]*?)\n---\n([\s\S]*)$/);
-  const frontmatter = frontmatterMatch ? frontmatterMatch[1] : "";
-  const body = frontmatterMatch ? frontmatterMatch[2].trim() : content.trim();
+function splitFrontmatter(content: string): { frontmatter: Record<string, unknown>; body: string } {
+  if (!content.startsWith("---\n")) {
+    return { frontmatter: {}, body: content.trim() };
+  }
 
-  const getScalar = (key: string): string => {
-    const match = frontmatter.match(new RegExp(`^${key}:\\s*(.+)$`, "m"));
-    return match?.[1]?.trim().replace(/^["']|["']$/g, "") ?? "";
+  const lines = content.split("\n");
+  const endIndex = lines.findIndex((line, index) => index > 0 && line.trim() === "---");
+  if (endIndex === -1) {
+    return { frontmatter: {}, body: content.trim() };
+  }
+
+  const rawFrontmatter = lines.slice(1, endIndex).join("\n");
+  const parsed = parse(rawFrontmatter);
+
+  return {
+    frontmatter: parsed && typeof parsed === "object" && !Array.isArray(parsed)
+      ? parsed as Record<string, unknown>
+      : {},
+    body: lines.slice(endIndex + 1).join("\n").trim(),
   };
+}
+
+function getString(value: unknown): string {
+  if (typeof value === "string") return value;
+  if (value == null) return "";
+  return String(value);
+}
+
+export function parseArticle(relativePath: string, content: string): Article {
+  const { frontmatter, body } = splitFrontmatter(content);
+
+  const type = getString(frontmatter.type);
+  const confidence = getString(frontmatter.confidence);
 
   return {
     path: relativePath,
-    title: getScalar("title") || path.basename(relativePath, ".md"),
-    type: (getScalar("type") as Article["type"]) || "concept",
+    title: getString(frontmatter.title) || path.basename(relativePath, ".md"),
+    type: (type as Article["type"]) || "concept",
     content: body,
     tags: parseList(frontmatter, "tags"),
-    confidence: (getScalar("confidence") as Article["confidence"]) || "medium",
+    confidence: (confidence as Article["confidence"]) || "medium",
     related: parseList(frontmatter, "related"),
     sources: parseList(frontmatter, "sources"),
-    lastCompiled: getScalar("last_compiled"),
+    lastCompiled: getString(frontmatter.last_compiled),
   };
 }
 
 export function serializeArticle(article: Article): string {
-  const frontmatter = [
-    "---",
-    `title: ${JSON.stringify(article.title)}`,
-    `type: ${article.type}`,
-    serializeList("sources", article.sources),
-    `last_compiled: ${article.lastCompiled}`,
-    serializeList("related", article.related),
-    `tags: [${article.tags.map((tag) => JSON.stringify(tag)).join(", ")}]`,
-    `confidence: ${article.confidence}`,
-    "---",
-    "",
-  ].join("\n");
+  const frontmatter = {
+    title: article.title,
+    type: article.type,
+    sources: article.sources,
+    last_compiled: article.lastCompiled,
+    related: article.related,
+    tags: article.tags,
+    confidence: article.confidence,
+  };
 
-  return `${frontmatter}${article.content.trim()}\n`;
+  return `---\n${stringify(frontmatter).trimEnd()}\n---\n\n${article.content.trim()}\n`;
 }
 
 export function loadArticles(wikiRoot: string): Article[] {
@@ -304,6 +326,10 @@ function collectAffectedSourcePaths(
   return [...nextSources];
 }
 
+export function refreshDerivedFiles(wikiRoot: string, articles: Article[], logMessage: string): void {
+  updateDerivedFiles(wikiRoot, articles, logMessage);
+}
+
 function updateDerivedFiles(wikiRoot: string, articles: Article[], logMessage: string): void {
   const wikiDir = path.join(wikiRoot, WIKI_DIR);
   fs.mkdirSync(wikiDir, { recursive: true });
@@ -343,42 +369,21 @@ function updateDerivedFiles(wikiRoot: string, articles: Article[], logMessage: s
   fs.appendFileSync(logFile, entry);
 }
 
-function parseList(frontmatter: string, key: string): string[] {
-  const inlineMatch = frontmatter.match(new RegExp(`^${key}:\\s*\\[(.*)\\]$`, "m"));
-  if (inlineMatch) {
-    const inner = inlineMatch[1].trim();
-    if (!inner) return [];
-    return inner
-      .split(",")
-      .map((value) => value.trim().replace(/^["']|["']$/g, ""))
+function parseList(frontmatter: Record<string, unknown>, key: string): string[] {
+  const value = frontmatter[key];
+
+  if (Array.isArray(value)) {
+    return value
+      .map((item) => (typeof item === "string" ? item : item == null ? "" : String(item)).trim())
       .filter(Boolean);
   }
 
-  const lines = frontmatter.split("\n");
-  const startIndex = lines.findIndex((line) => line.trim() === `${key}:`);
-  if (startIndex === -1) return [];
-
-  const values: string[] = [];
-  for (const line of lines.slice(startIndex + 1)) {
-    const match = line.match(/^\s*-\s+"?(.+?)"?\s*$/);
-    if (match) {
-      values.push(match[1]);
-      continue;
-    }
-
-    if (line.trim() === "") continue;
-    if (!line.startsWith(" ")) break;
+  if (typeof value === "string") {
+    const trimmed = value.trim();
+    return trimmed ? [trimmed] : [];
   }
 
-  return values;
-}
-
-function serializeList(key: string, values: string[]): string {
-  if (values.length === 0) {
-    return `${key}: []`;
-  }
-
-  return `${key}:\n${values.map((value) => `  - ${JSON.stringify(value)}`).join("\n")}`;
+  return [];
 }
 
 function unique(values: string[]): string[] {

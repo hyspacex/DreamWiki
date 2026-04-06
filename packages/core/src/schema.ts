@@ -51,6 +51,11 @@ Each action object:
   "reason": "Why this article was created or updated (required for updates)"
 }
 
+## Scope Controls
+- Maximum 15 tags per article. If an article would exceed this, keep only the most specific and relevant tags.
+- If an existing article already has 25+ sources, do NOT update it. Instead, consider whether a more specific sub-article should be created.
+- When updating, the new version MUST contain at least 80% of the word count of the existing version. If you cannot preserve the content while integrating new information, skip the update.
+
 ## Context
 The existing articles below are loaded because they share keywords with the new source.
 - Update them ONLY if the new source adds meaningful, substantive information.

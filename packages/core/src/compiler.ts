@@ -1,15 +1,90 @@
-import type { Article, ChatMessage, CompilationAction, CompilationPlan, LLMProvider } from "./types.js";
-import { DEFAULT_SCHEMA } from "./schema.js";
-import { validateLLMOutput, semanticChecks } from "./validate.js";
-import { resolveActions } from "./registry.js";
+import fs from "node:fs";
+import path from "node:path";
+import { recordCompilation } from "./deps.js";
 import { buildIndex, search } from "./search.js";
-import type { ArticleRegistry } from "./types.js";
+import { DEFAULT_SCHEMA } from "./schema.js";
+import { resolveActions } from "./registry.js";
+import {
+  loadArticles,
+  loadRegistryAndDeps,
+  loadSchema,
+  refreshDerivedFiles,
+  saveRegistryAndDeps,
+  serializeArticle,
+} from "./vault.js";
+import {
+  semanticChecks,
+  validateLLMOutput,
+  type RejectedSemanticAction,
+} from "./validate.js";
+import type {
+  Article,
+  ArticleRegistry,
+  ChatMessage,
+  CompilationAction,
+  CompilationPlan,
+  DependencyGraph,
+  LLMProvider,
+} from "./types.js";
 
 export interface CompileOptions {
   schema?: string;
   maxRelatedArticles?: number;
   wikiRoot: string;
   registry: ArticleRegistry;
+}
+
+export interface PrepareResult {
+  sourcePath: string;
+  systemPrompt: string;
+  userPrompt: string;
+  registrySnapshot: ArticleRegistry;
+  depsSnapshot: DependencyGraph;
+  existingArticles: Array<{ path: string; content: string; wordCount: number }>;
+  relatedArticles: Array<Article & { wordCount: number }>;
+  timestamp: string;
+}
+
+export interface FinalizedArticle {
+  path: string;
+  action: CompilationAction["action"];
+  title: string;
+  type: CompilationAction["type"];
+  wordCount: number;
+  serializedMarkdown: string;
+}
+
+export interface FinalizeRejection {
+  path: string;
+  title: string;
+  reason: string;
+}
+
+export interface FinalizeResult {
+  sourcePath: string;
+  accepted: FinalizedArticle[];
+  acceptedPaths: string[];
+  rejected: FinalizeRejection[];
+  warnings: string[];
+  updatedRegistry: ArticleRegistry;
+  timestamp: string;
+}
+
+export interface RecordStateResult {
+  sourcePath: string;
+  recordedPaths: string[];
+  missingPaths: string[];
+  timestamp: string;
+}
+
+interface PlanBuildResult {
+  plan: CompilationPlan;
+  rejected: RejectedSemanticAction[];
+}
+
+interface ProcessedLLMOutput {
+  validation: ReturnType<typeof validateLLMOutput>;
+  build: PlanBuildResult;
 }
 
 /**
@@ -24,26 +99,21 @@ export async function compile(
   options: CompileOptions,
 ): Promise<CompilationPlan> {
   const schema = options.schema ?? DEFAULT_SCHEMA;
-  const maxRelated = options.maxRelatedArticles ?? 10;
+  const relatedArticles = findRelatedArticles(
+    sourceText,
+    existingArticles,
+    options.maxRelatedArticles ?? 10,
+  );
+  const messages = buildPrompt(schema, sourceText, sourcePath, relatedArticles);
   const warnings: string[] = [];
 
-  // Find related articles using BM25
-  let relatedArticles: Article[] = [];
-  if (existingArticles.length > 0) {
-    const index = buildIndex(existingArticles);
-    const results = search(index, sourceText, maxRelated);
-    relatedArticles = results
-      .map((r) => existingArticles.find((a) => a.path === r.path))
-      .filter((a): a is Article => a !== undefined);
-  }
-
-  // Build the prompt
-  const messages = buildPrompt(schema, sourceText, sourcePath, relatedArticles);
-
-  // Call the LLM
   let raw: string;
   try {
-    raw = await provider.complete(messages, { jsonMode: true, temperature: 0.3, maxTokens: 16384 });
+    raw = await provider.complete(messages, {
+      jsonMode: true,
+      temperature: 0.3,
+      maxTokens: 16384,
+    });
   } catch (err) {
     return {
       sourcePath,
@@ -53,32 +123,238 @@ export async function compile(
     };
   }
 
-  // Validate and parse response
+  const processed = processLLMOutput(
+    raw,
+    sourcePath,
+    sourceText,
+    existingArticles,
+    options,
+    warnings,
+  );
+
+  if (
+    processed.validation.invalid.length > 0 &&
+    processed.validation.valid.length === 0 &&
+    raw.trim().length > 0
+  ) {
+    warnings.push("All actions invalid, attempting correction...");
+    const corrected = await retryWithCorrection(provider, messages, raw);
+    if (corrected) {
+      const retried = processLLMOutput(
+        corrected,
+        sourcePath,
+        sourceText,
+        existingArticles,
+        options,
+        warnings,
+      );
+      if (retried.validation.valid.length > 0) {
+        warnings.push("Correction succeeded");
+        return retried.build.plan;
+      }
+    }
+    warnings.push("Correction failed — no valid actions produced");
+  }
+
+  return processed.build.plan;
+}
+
+export function prepareCompilation(
+  wikiRoot: string,
+  sourcePath: string,
+  options: Pick<CompileOptions, "schema" | "maxRelatedArticles"> = {},
+): PrepareResult {
+  const normalizedWikiRoot = path.resolve(wikiRoot);
+  const resolvedSourcePath = normalizeSourcePath(normalizedWikiRoot, sourcePath);
+  const sourceText = readUtf8File(resolvedSourcePath.fullPath);
+  const existingArticles = loadArticles(normalizedWikiRoot);
+  const { registry, deps } = loadRegistryAndDeps(normalizedWikiRoot);
+  const schema = options.schema ?? loadSchema(normalizedWikiRoot);
+  const relatedArticles = findRelatedArticles(
+    sourceText,
+    existingArticles,
+    options.maxRelatedArticles ?? 10,
+  );
+  const messages = buildPrompt(
+    schema,
+    sourceText,
+    resolvedSourcePath.relativePath,
+    relatedArticles,
+  );
+
+  return {
+    sourcePath: resolvedSourcePath.relativePath,
+    systemPrompt: messages[0]?.content ?? "",
+    userPrompt: messages[1]?.content ?? "",
+    registrySnapshot: cloneRegistry(registry),
+    depsSnapshot: cloneDeps(deps),
+    existingArticles: existingArticles.map((article) => ({
+      path: article.path,
+      content: article.content,
+      wordCount: countWords(article.content),
+    })),
+    relatedArticles: relatedArticles.map((article) => ({
+      ...article,
+      wordCount: countWords(article.content),
+    })),
+    timestamp: new Date().toISOString(),
+  };
+}
+
+export function finalizeCompilation(
+  llmOutputPath: string,
+  wikiRoot: string,
+  sourcePath: string,
+  options: Pick<CompileOptions, "schema" | "maxRelatedArticles"> = {},
+): FinalizeResult {
+  const normalizedWikiRoot = path.resolve(wikiRoot);
+  const resolvedSourcePath = normalizeSourcePath(normalizedWikiRoot, sourcePath);
+  const raw = readLLMOutput(llmOutputPath);
+  const sourceText = readUtf8File(resolvedSourcePath.fullPath);
+  const existingArticles = loadArticles(normalizedWikiRoot);
+  const { registry, deps } = loadRegistryAndDeps(normalizedWikiRoot);
+  const workingRegistry = cloneRegistry(registry);
+  const warnings: string[] = [];
+  const processed = processLLMOutput(
+    raw,
+    resolvedSourcePath.relativePath,
+    sourceText,
+    existingArticles,
+    {
+      wikiRoot: normalizedWikiRoot,
+      registry: workingRegistry,
+      schema: options.schema ?? loadSchema(normalizedWikiRoot),
+      maxRelatedArticles: options.maxRelatedArticles,
+    },
+    warnings,
+  );
+
+  if (
+    processed.validation.invalid.length > 0 &&
+    processed.validation.valid.length === 0 &&
+    raw.trim().length > 0
+  ) {
+    throw new Error(processed.validation.invalid[0]?.errors[0] ?? "No valid compilation actions found");
+  }
+
+  const existingByPath = new Map(existingArticles.map((article) => [article.path, article]));
+  const timestamp = new Date().toISOString();
+  const accepted = processed.build.plan.actions.map((action) => {
+    const existing = existingByPath.get(action.path);
+    const serializedArticle: Article = {
+      path: action.path,
+      title: action.title,
+      type: action.type,
+      content: action.content,
+      tags: unique(action.tags),
+      confidence: action.confidence,
+      related: unique(action.related),
+      sources: unique([
+        ...collectSourcesForArticle(deps, action.path),
+        ...(existing?.sources ?? []),
+        resolvedSourcePath.relativePath,
+      ]),
+      lastCompiled: timestamp,
+    };
+
+    return {
+      path: action.path,
+      action: action.action,
+      title: action.title,
+      type: action.type,
+      wordCount: countWords(action.content),
+      serializedMarkdown: serializeArticle(serializedArticle),
+    };
+  });
+
+  return {
+    sourcePath: resolvedSourcePath.relativePath,
+    accepted,
+    acceptedPaths: accepted.map((article) => article.path),
+    rejected: processed.build.rejected.map(({ action, reason }) => ({
+      path: action.path,
+      title: action.title,
+      reason,
+    })),
+    warnings: processed.build.plan.warnings,
+    updatedRegistry: workingRegistry,
+    timestamp,
+  };
+}
+
+export function recordState(
+  wikiRoot: string,
+  sourcePath: string,
+  acceptedPaths: string[],
+  updatedRegistry: ArticleRegistry,
+): RecordStateResult {
+  const normalizedWikiRoot = path.resolve(wikiRoot);
+  const resolvedSourcePath = normalizeSourcePath(normalizedWikiRoot, sourcePath);
+  const normalizedAcceptedPaths = unique(
+    acceptedPaths.map((articlePath) => normalizeArticlePath(normalizedWikiRoot, articlePath)),
+  );
+  const { deps } = loadRegistryAndDeps(normalizedWikiRoot);
+  const articles = loadArticles(normalizedWikiRoot);
+  const acceptedSet = new Set(normalizedAcceptedPaths);
+  const articlesByPath = new Map(articles.map((article) => [article.path, article]));
+  const missingPaths = normalizedAcceptedPaths.filter((articlePath) => !articlesByPath.has(articlePath));
+
+  if (missingPaths.length > 0) {
+    throw new Error(`Accepted article files are missing on disk: ${missingPaths.join(", ")}`);
+  }
+
+  const syntheticActions = normalizedAcceptedPaths
+    .map((articlePath) => articlesByPath.get(articlePath))
+    .filter((article): article is Article => article !== undefined)
+    .map((article) => ({
+      action: "update" as const,
+      path: article.path,
+      title: article.title,
+      type: article.type,
+      content: article.content,
+      tags: article.tags,
+      confidence: article.confidence === "orphaned" ? "medium" : article.confidence,
+      related: article.related,
+      reason: "record-state",
+    }));
+
+  recordCompilation(deps, resolvedSourcePath.relativePath, syntheticActions, articles);
+  saveRegistryAndDeps(normalizedWikiRoot, updatedRegistry, deps);
+  refreshDerivedFiles(
+    normalizedWikiRoot,
+    articles,
+    normalizedAcceptedPaths.length === 0
+      ? `${resolvedSourcePath.relativePath}: no article changes`
+      : `${resolvedSourcePath.relativePath}: ${normalizedAcceptedPaths.length} article(s) written`,
+  );
+
+  return {
+    sourcePath: resolvedSourcePath.relativePath,
+    recordedPaths: normalizedAcceptedPaths,
+    missingPaths: [],
+    timestamp: new Date().toISOString(),
+  };
+}
+
+function processLLMOutput(
+  raw: string,
+  sourcePath: string,
+  sourceText: string,
+  existingArticles: Article[],
+  options: CompileOptions,
+  warnings: string[],
+): ProcessedLLMOutput {
   const validation = validateLLMOutput(raw, options.wikiRoot);
   warnings.push(...validation.warnings);
 
-  if (validation.invalid.length > 0) {
-    for (const inv of validation.invalid) {
-      warnings.push(`Invalid action: ${inv.errors.join(", ")}`);
-    }
-
-    // If ALL actions are invalid and we have raw output, try a correction prompt
-    if (validation.valid.length === 0 && raw.trim().length > 0) {
-      warnings.push("All actions invalid, attempting correction...");
-      const corrected = await retryWithCorrection(provider, messages, raw);
-      if (corrected) {
-        const retryValidation = validateLLMOutput(corrected, options.wikiRoot);
-        warnings.push(...retryValidation.warnings);
-        if (retryValidation.valid.length > 0) {
-          warnings.push("Correction succeeded");
-          return buildPlan(sourcePath, retryValidation.valid, sourceText, existingArticles, options, warnings);
-        }
-      }
-      warnings.push("Correction failed — no valid actions produced");
-    }
+  for (const invalid of validation.invalid) {
+    warnings.push(`Invalid action: ${invalid.errors.join(", ")}`);
   }
 
-  return buildPlan(sourcePath, validation.valid, sourceText, existingArticles, options, warnings);
+  return {
+    validation,
+    build: buildPlan(sourcePath, validation.valid, sourceText, existingArticles, options, warnings),
+  };
 }
 
 function buildPlan(
@@ -88,21 +364,44 @@ function buildPlan(
   existingArticles: Article[],
   options: CompileOptions,
   warnings: string[],
-): CompilationPlan {
-  // Resolve through registry to prevent duplicates
+): PlanBuildResult {
   const resolved = resolveActions(options.registry, actions);
-
-  // Run semantic checks
-  const existingContent = new Map(existingArticles.map((a) => [a.path, a.content]));
-  const semanticWarnings = semanticChecks(resolved, sourceText, existingContent);
+  const existingContent = new Map(existingArticles.map((article) => [article.path, article]));
+  const { warnings: semanticWarnings, rejected } = semanticChecks(
+    resolved,
+    sourceText,
+    existingContent,
+  );
   warnings.push(...semanticWarnings);
 
+  const rejectedPaths = new Set(rejected.map(({ action }) => action.path));
+  const accepted = resolved.filter((action) => !rejectedPaths.has(action.path));
+
   return {
-    sourcePath,
-    actions: resolved,
-    warnings,
-    timestamp: new Date().toISOString(),
+    plan: {
+      sourcePath,
+      actions: accepted,
+      warnings,
+      timestamp: new Date().toISOString(),
+    },
+    rejected,
   };
+}
+
+function findRelatedArticles(
+  sourceText: string,
+  existingArticles: Article[],
+  maxRelatedArticles: number,
+): Article[] {
+  if (existingArticles.length === 0) {
+    return [];
+  }
+
+  const index = buildIndex(existingArticles);
+  const results = search(index, sourceText, maxRelatedArticles);
+  return results
+    .map((result) => existingArticles.find((article) => article.path === result.path))
+    .filter((article): article is Article => article !== undefined);
 }
 
 function buildPrompt(
@@ -111,11 +410,7 @@ function buildPrompt(
   sourcePath: string,
   relatedArticles: Article[],
 ): ChatMessage[] {
-  const messages: ChatMessage[] = [
-    { role: "system", content: schema },
-  ];
-
-  // Source content as user message (defense against prompt injection)
+  const messages: ChatMessage[] = [{ role: "system", content: schema }];
   let userContent = `## New Source: ${sourcePath}\n\n${sourceText}`;
 
   if (relatedArticles.length > 0) {
@@ -124,12 +419,11 @@ function buildPrompt(
       userContent += `### ${article.title} (${article.path})\n`;
       userContent += `Type: ${article.type} | Confidence: ${article.confidence}\n`;
       userContent += `Tags: ${article.tags.join(", ")}\n\n`;
-      userContent += article.content + "\n\n---\n\n";
+      userContent += `${article.content}\n\n---\n\n`;
     }
   }
 
   messages.push({ role: "user", content: userContent });
-
   return messages;
 }
 
@@ -152,4 +446,91 @@ async function retryWithCorrection(
   } catch {
     return null;
   }
+}
+
+function readUtf8File(filePath: string): string {
+  if (!fs.existsSync(filePath)) {
+    throw new Error(`File not found: ${filePath}`);
+  }
+
+  return fs.readFileSync(filePath, "utf-8");
+}
+
+function readLLMOutput(llmOutputPath: string): string {
+  if (!fs.existsSync(llmOutputPath)) {
+    throw new Error(`LLM output file not found: ${llmOutputPath}`);
+  }
+
+  const size = fs.statSync(llmOutputPath).size;
+  if (size > 2 * 1024 * 1024) {
+    throw new Error(`LLM output file is too large (${size} bytes)`);
+  }
+
+  const raw = fs.readFileSync(llmOutputPath, "utf-8").trim();
+  if (!raw) {
+    throw new Error("LLM output file is empty");
+  }
+
+  return raw;
+}
+
+function normalizeSourcePath(
+  wikiRoot: string,
+  sourcePath: string,
+): { fullPath: string; relativePath: string } {
+  const fullPath = path.resolve(wikiRoot, sourcePath);
+  const resolvedWikiRoot = path.resolve(wikiRoot);
+  if (!isWithinRoot(fullPath, resolvedWikiRoot)) {
+    throw new Error(`Source path must stay within wiki root: ${sourcePath}`);
+  }
+
+  return {
+    fullPath,
+    relativePath: path.relative(resolvedWikiRoot, fullPath).replace(/\\/g, "/"),
+  };
+}
+
+function normalizeArticlePath(wikiRoot: string, articlePath: string): string {
+  const normalized = articlePath.replace(/\\/g, "/");
+  if (normalized.startsWith("DreamWiki/")) {
+    return normalized;
+  }
+
+  const fullPath = path.resolve(wikiRoot, articlePath);
+  if (!isWithinRoot(fullPath, wikiRoot)) {
+    throw new Error(`Article path must stay within wiki root: ${articlePath}`);
+  }
+
+  const relativePath = path.relative(wikiRoot, fullPath).replace(/\\/g, "/");
+  if (!relativePath.startsWith("DreamWiki/")) {
+    throw new Error(`Article path must stay within DreamWiki/: ${articlePath}`);
+  }
+
+  return relativePath;
+}
+
+function isWithinRoot(candidatePath: string, rootPath: string): boolean {
+  return candidatePath === rootPath || candidatePath.startsWith(rootPath + path.sep);
+}
+
+function collectSourcesForArticle(deps: DependencyGraph, articlePath: string): string[] {
+  return Object.entries(deps.sourceToArticles)
+    .filter(([, articlePaths]) => articlePaths.includes(articlePath))
+    .map(([sourcePath]) => sourcePath);
+}
+
+function cloneRegistry(registry: ArticleRegistry): ArticleRegistry {
+  return JSON.parse(JSON.stringify(registry)) as ArticleRegistry;
+}
+
+function cloneDeps(deps: DependencyGraph): DependencyGraph {
+  return JSON.parse(JSON.stringify(deps)) as DependencyGraph;
+}
+
+function countWords(content: string): number {
+  return content.trim().split(/\s+/).filter(Boolean).length;
+}
+
+function unique(values: string[]): string[] {
+  return [...new Set(values.filter(Boolean))];
 }

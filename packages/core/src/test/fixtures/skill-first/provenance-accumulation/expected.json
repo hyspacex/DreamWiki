@@ -1,0 +1,49 @@
+{
+  "accepted": [
+    {
+      "path": "DreamWiki/entity/memex.md",
+      "action": "update",
+      "title": "Memex",
+      "type": "entity",
+      "wordCount": 19,
+      "content": "Memex links stored documents through associative trails, giving later hypertext thinkers a concrete model for navigable personal knowledge systems.",
+      "tags": ["hypertext", "history"],
+      "confidence": "high",
+      "related": ["[[Associative Indexing]]"],
+      "sources": [
+        "Sources/articles/original-memex.md",
+        "Sources/articles/provenance-accumulation.md"
+      ]
+    }
+  ],
+  "acceptedPaths": [
+    "DreamWiki/entity/memex.md"
+  ],
+  "rejected": [],
+  "warnings": [],
+  "updatedRegistry": {
+    "slugs": {
+      "entity:memex": "DreamWiki/entity/memex.md"
+    },
+    "aliases": {}
+  },
+  "postRecord": {
+    "recordedPaths": [
+      "DreamWiki/entity/memex.md"
+    ],
+    "sourceToArticles": {
+      "Sources/articles/original-memex.md": [
+        "DreamWiki/entity/memex.md"
+      ],
+      "Sources/articles/provenance-accumulation.md": [
+        "DreamWiki/entity/memex.md"
+      ]
+    },
+    "articleSources": {
+      "DreamWiki/entity/memex.md": [
+        "Sources/articles/original-memex.md",
+        "Sources/articles/provenance-accumulation.md"
+      ]
+    }
+  }
+}

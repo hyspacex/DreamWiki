@@ -1,0 +1,11 @@
+[
+  {
+    "action": "create",
+    "path": "DreamWiki/concept/trails.md",
+    "title": "Trails",
+    "type": "concept",
+    "content": "Trails are reusable reading or thinking paths that connect notes into a sequence people can revisit and share with others.",
+    "tags": ["hypertext", "navigation"],
+    "confidence": "medium",
+    "related": ["[[Memex]]"]
+  }

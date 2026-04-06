@@ -1,6 +1,6 @@
 import AjvModule from "ajv";
 import path from "node:path";
-import type { CompilationAction } from "./types.js";
+import type { Article, CompilationAction } from "./types.js";
 
 const Ajv = AjvModule.default ?? AjvModule;
 const ajv = new Ajv({ allErrors: true });
@@ -53,11 +53,18 @@ export function extractJSON(raw: string): string {
     }
   }
 
-  // Find the first [ and last ] for array extraction
-  const firstBracket = text.indexOf("[");
-  const lastBracket = text.lastIndexOf("]");
-  if (firstBracket !== -1 && lastBracket > firstBracket) {
-    text = text.slice(firstBracket, lastBracket + 1);
+  const firstArray = text.indexOf("[");
+  const firstObject = text.indexOf("{");
+  const starts = [firstArray, firstObject].filter((index) => index >= 0);
+  if (starts.length > 0) {
+    text = text.slice(Math.min(...starts));
+  }
+
+  const lastArray = text.lastIndexOf("]");
+  const lastObject = text.lastIndexOf("}");
+  const end = Math.max(lastArray, lastObject);
+  if (end >= 0) {
+    text = text.slice(0, end + 1);
   }
 
   return text;
@@ -105,12 +112,15 @@ export function validateLLMOutput(raw: string, wikiRoot: string): ValidationResu
   try {
     parsed = JSON.parse(jsonStr);
   } catch {
-    // Try to handle truncated JSON by closing open structures
-    try {
-      const fixed = jsonStr + "]}";
-      parsed = JSON.parse(fixed);
-      warnings.push("JSON appeared truncated, attempted recovery");
-    } catch {
+    const recovered = recoverJSONString(jsonStr);
+    if (recovered) {
+      try {
+        parsed = JSON.parse(recovered);
+        warnings.push("JSON appeared truncated, attempted recovery");
+      } catch {
+        return { valid: [], invalid: [{ entry: raw.slice(0, 200), errors: ["Failed to parse JSON"] }], warnings };
+      }
+    } else {
       return { valid: [], invalid: [{ entry: raw.slice(0, 200), errors: ["Failed to parse JSON"] }], warnings };
     }
   }
@@ -174,29 +184,70 @@ export function validateLLMOutput(raw: string, wikiRoot: string): ValidationResu
   return { valid, invalid, warnings };
 }
 
+export interface SemanticCheckOptions {
+  /** Minimum ratio of new/old word count before an update is rejected (default: 0.8) */
+  minWordRatio?: number;
+  /** Maximum number of tags per article (default: 20) */
+  maxTags?: number;
+  /** Maximum number of sources that can contribute to a single article (default: 25) */
+  maxSourcesPerArticle?: number;
+}
+
+export interface RejectedSemanticAction {
+  action: CompilationAction;
+  reason: string;
+}
+
+export interface SemanticCheckResult {
+  warnings: string[];
+  rejected: RejectedSemanticAction[];
+}
+
 /**
- * Check for semantic issues like near-duplicates or regurgitation.
+ * Check for semantic issues like near-duplicates, regurgitation, or content shrinkage.
+ * Returns both warnings and rejected actions.
  */
 export function semanticChecks(
   actions: CompilationAction[],
   sourceText: string,
-  existingArticles: Map<string, string>,
-): string[] {
+  existingArticles: Map<string, Pick<Article, "content" | "sources">>,
+  options?: SemanticCheckOptions,
+): SemanticCheckResult {
   const warnings: string[] = [];
+  const rejected: RejectedSemanticAction[] = [];
+  const minWordRatio = options?.minWordRatio ?? 0.8;
+  const maxTags = options?.maxTags ?? 20;
+  const maxSourcesPerArticle = options?.maxSourcesPerArticle ?? 25;
 
   for (const action of actions) {
-    // Word count regression on updates
-    if (action.action === "update") {
-      const existing = existingArticles.get(action.path);
-      if (existing) {
-        const oldWords = existing.split(/\s+/).length;
+    const existing = existingArticles.get(action.path);
+
+    if (action.action === "update" && existing) {
+      if (existing.sources.length >= maxSourcesPerArticle) {
+        const reason = `article already has ${existing.sources.length} sources (limit ${maxSourcesPerArticle})`;
+        warnings.push(`REJECTED "${action.title}": ${reason}`);
+        rejected.push({ action, reason });
+        continue;
+      }
+
+      // Word count regression on updates — REJECT, don't just warn
+      if (existing.content.trim().length > 0) {
+        const oldWords = existing.content.split(/\s+/).length;
         const newWords = action.content.split(/\s+/).length;
-        if (newWords < oldWords * 0.7) {
-          warnings.push(
-            `"${action.title}" shrank from ${oldWords} to ${newWords} words — possible information loss`,
-          );
+        if (newWords < oldWords * minWordRatio) {
+          const reason = `shrank from ${oldWords} to ${newWords} words (${Math.round((newWords / oldWords) * 100)}% of original, threshold ${Math.round(minWordRatio * 100)}%)`;
+          warnings.push(`REJECTED "${action.title}": ${reason}`);
+          rejected.push({ action, reason });
+          continue;
         }
       }
+    }
+
+    // Enforce tag limits
+    if (action.tags.length > maxTags) {
+      const originalCount = action.tags.length;
+      action.tags = action.tags.slice(0, maxTags);
+      warnings.push(`"${action.title}" had ${originalCount} tags, trimmed to ${maxTags}`);
     }
 
     // Source text regurgitation (Jaccard similarity on 3-grams)
@@ -221,7 +272,67 @@ export function semanticChecks(
     }
   }
 
-  return warnings;
+  return { warnings, rejected };
+}
+
+function recoverJSONString(raw: string): string | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+
+  let recovered = "";
+  const closers: string[] = [];
+  let inString = false;
+  let escape = false;
+
+  for (const char of trimmed) {
+    recovered += char;
+
+    if (inString) {
+      if (escape) {
+        escape = false;
+        continue;
+      }
+
+      if (char === "\\") {
+        escape = true;
+      } else if (char === "\"") {
+        inString = false;
+      }
+      continue;
+    }
+
+    if (char === "\"") {
+      inString = true;
+      continue;
+    }
+
+    if (char === "{") {
+      closers.push("}");
+      continue;
+    }
+
+    if (char === "[") {
+      closers.push("]");
+      continue;
+    }
+
+    if (char === "}" || char === "]") {
+      if (closers[closers.length - 1] === char) {
+        closers.pop();
+      }
+    }
+  }
+
+  if (inString) {
+    recovered += "\"";
+  }
+
+  recovered = recovered.replace(/,\s*$/u, "");
+  while (closers.length > 0) {
+    recovered += closers.pop();
+  }
+
+  return recovered.replace(/,\s*([}\]])/gu, "$1");
 }
 
 function ngrams(text: string, n: number): Set<string> {

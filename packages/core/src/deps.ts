@@ -10,6 +10,7 @@ export function createDependencyGraph(): DependencyGraph {
 
 /**
  * Record that a source produced a set of articles.
+ * Merges new article paths with existing ones (non-lossy).
  */
 export function recordCompilation(
   deps: DependencyGraph,
@@ -17,8 +18,9 @@ export function recordCompilation(
   actions: CompilationAction[],
   knownArticles: Array<Pick<Article, "path" | "title">> = [],
 ): void {
-  const articlePaths = actions.map((a) => a.path);
-  deps.sourceToArticles[sourcePath] = articlePaths;
+  const newArticlePaths = actions.map((a) => a.path);
+  const existing = deps.sourceToArticles[sourcePath] ?? [];
+  deps.sourceToArticles[sourcePath] = [...new Set([...existing, ...newArticlePaths])];
   deps.lastCompiled[sourcePath] = new Date().toISOString();
 
   const titleToPath = new Map<string, string>();

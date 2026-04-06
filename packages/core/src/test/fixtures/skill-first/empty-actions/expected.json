@@ -1,0 +1,12 @@
+{
+  "accepted": [],
+  "acceptedPaths": [],
+  "rejected": [],
+  "warnings": [
+    "LLM returned empty array — no articles generated"
+  ],
+  "updatedRegistry": {
+    "slugs": {},
+    "aliases": {}
+  }
+}

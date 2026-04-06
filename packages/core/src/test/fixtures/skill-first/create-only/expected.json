@@ -1,0 +1,43 @@
+{
+  "accepted": [
+    {
+      "path": "DreamWiki/entity/memex.md",
+      "action": "create",
+      "title": "Memex",
+      "type": "entity",
+      "wordCount": 31,
+      "content": "Memex is Vannevar Bush's proposed desk-sized knowledge machine for storing documents and following associative trails between them. It became a foundational reference point for later hypertext thinking and personal knowledge tools.",
+      "tags": ["hypertext", "knowledge-systems"],
+      "confidence": "high",
+      "related": ["[[Associative Indexing]]"],
+      "sources": ["Sources/articles/create-only.md"]
+    },
+    {
+      "path": "DreamWiki/concept/associative-indexing.md",
+      "action": "create",
+      "title": "Associative Indexing",
+      "type": "concept",
+      "wordCount": 32,
+      "content": "Associative indexing organizes information through linked trails so readers can jump between related ideas instead of traversing a rigid hierarchy. The concept is central to Bush's Memex proposal and later wiki-like systems.",
+      "tags": ["knowledge-systems", "retrieval"],
+      "confidence": "high",
+      "related": ["[[Memex]]"],
+      "sources": ["Sources/articles/create-only.md"]
+    }
+  ],
+  "acceptedPaths": [
+    "DreamWiki/entity/memex.md",
+    "DreamWiki/concept/associative-indexing.md"
+  ],
+  "rejected": [],
+  "warnings": [],
+  "updatedRegistry": {
+    "slugs": {
+      "entity:memex": "DreamWiki/entity/memex.md",
+      "concept:associative-indexing": "DreamWiki/concept/associative-indexing.md"
+    },
+    "aliases": {
+      "concept:associativeindexing": "concept:associative-indexing"
+    }
+  }
+}

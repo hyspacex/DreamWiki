@@ -71,27 +71,38 @@ export function resolveActions(
   registry: ArticleRegistry,
   actions: CompilationAction[],
 ): CompilationAction[] {
+  const resolvedActions = actions.map((action) => {
+    const resolvedPath = registerArticle(registry, action.title, action.type, action.path);
+    return resolvedPath !== action.path
+      ? {
+          ...action,
+          path: resolvedPath,
+          action: "update" as const,
+          reason: action.reason ?? `Merged with existing article at ${resolvedPath}`,
+        }
+      : action;
+  });
+
+  const actionCounts = new Map<string, number>();
+  for (const action of resolvedActions) {
+    actionCounts.set(action.path, (actionCounts.get(action.path) ?? 0) + 1);
+  }
+
   const resolved = new Map<string, CompilationAction>();
 
-  for (const action of actions) {
-    const resolvedPath = registerArticle(registry, action.title, action.type, action.path);
-    const mapped = resolvedPath !== action.path
-      ? { ...action, path: resolvedPath, action: "update" as const, reason: action.reason ?? `Merged with existing article at ${resolvedPath}` }
-      : action;
-
-    const existing = resolved.get(mapped.path);
+  for (const action of resolvedActions) {
+    const existing = resolved.get(action.path);
     if (existing) {
-      // Merge: combine content, keep the longer/later version, union tags
-      resolved.set(mapped.path, {
+      resolved.set(action.path, {
         ...existing,
         action: "update" as const,
-        content: existing.content + "\n\n" + mapped.content,
-        tags: [...new Set([...existing.tags, ...mapped.tags])],
-        related: [...new Set([...existing.related, ...mapped.related])],
-        reason: `Merged ${actions.filter((a) => registerArticle(registry, a.title, a.type, a.path) === mapped.path).length} actions targeting same article`,
+        content: `${existing.content}\n\n${action.content}`.trim(),
+        tags: [...new Set([...existing.tags, ...action.tags])],
+        related: [...new Set([...existing.related, ...action.related])],
+        reason: `Merged ${actionCounts.get(action.path) ?? 2} actions targeting same article`,
       });
     } else {
-      resolved.set(mapped.path, mapped);
+      resolved.set(action.path, action);
     }
   }
 

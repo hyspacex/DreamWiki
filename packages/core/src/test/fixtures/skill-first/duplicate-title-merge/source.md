@@ -1,0 +1,1 @@
+Doug Engelbart's work on augmentation, collaborative systems, and interactive computing often gets split into overlapping descriptions. This fixture checks that duplicate article proposals collapse back into one canonical page.

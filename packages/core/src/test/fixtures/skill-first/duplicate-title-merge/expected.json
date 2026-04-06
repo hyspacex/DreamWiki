@@ -1,0 +1,29 @@
+{
+  "accepted": [
+    {
+      "path": "DreamWiki/entity/doug-engelbart.md",
+      "action": "update",
+      "title": "Doug Engelbart",
+      "type": "entity",
+      "wordCount": 35,
+      "content": "Doug Engelbart built augmentation systems that treated computers as partners in human thought, collaboration, and navigation through knowledge.\n\nEngelbart also shaped the Mother of All Demos, chorded input, and broader hypertext-adjacent tooling for knowledge work.",
+      "tags": ["augmentation", "interfaces", "history", "hypertext"],
+      "confidence": "high",
+      "related": ["[[NLS]]", "[[Mother of All Demos]]"],
+      "sources": ["Sources/articles/duplicate-title-merge.md"]
+    }
+  ],
+  "acceptedPaths": [
+    "DreamWiki/entity/doug-engelbart.md"
+  ],
+  "rejected": [],
+  "warnings": [],
+  "updatedRegistry": {
+    "slugs": {
+      "entity:doug-engelbart": "DreamWiki/entity/doug-engelbart.md"
+    },
+    "aliases": {
+      "entity:dougengelbart": "entity:doug-engelbart"
+    }
+  }
+}

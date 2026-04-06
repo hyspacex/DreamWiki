@@ -1,0 +1,20 @@
+{
+  "accepted": [],
+  "acceptedPaths": [],
+  "rejected": [
+    {
+      "path": "DreamWiki/entity/memex.md",
+      "title": "Memex",
+      "reason": "shrank from 50 to 30 words (60% of original, threshold 80%)"
+    }
+  ],
+  "warnings": [
+    "REJECTED \"Memex\": shrank from 50 to 30 words (60% of original, threshold 80%)"
+  ],
+  "updatedRegistry": {
+    "slugs": {
+      "entity:memex": "DreamWiki/entity/memex.md"
+    },
+    "aliases": {}
+  }
+}
