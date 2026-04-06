@@ -31,3 +31,5 @@ Use this skill when the user wants to compile one source note into DreamWiki art
 ## Try It
 
 Example source: [examples/sample-source.md](examples/sample-source.md)
+
+If the core implementation changes, rebuild the committed bundle with `npm run build:skill`.
