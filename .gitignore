@@ -22,3 +22,4 @@ dist/
 *.pfx
 secrets.*
 .gstack/
+.context/
