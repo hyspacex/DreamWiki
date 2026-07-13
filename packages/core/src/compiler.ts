@@ -404,6 +404,8 @@ function findRelatedArticles(
     .filter((article): article is Article => article !== undefined);
 }
 
+const FULL_CONTEXT_ARTICLES = 3;
+
 function buildPrompt(
   schema: string,
   sourceText: string,
@@ -415,12 +417,17 @@ function buildPrompt(
 
   if (relatedArticles.length > 0) {
     userContent += "\n\n---\n\n## Existing Wiki Articles (for context)\n\n";
-    for (const article of relatedArticles) {
+    relatedArticles.forEach((article, index) => {
       userContent += `### ${article.title} (${article.path})\n`;
       userContent += `Type: ${article.type} | Confidence: ${article.confidence}\n`;
       userContent += `Tags: ${article.tags.join(", ")}\n\n`;
-      userContent += `${article.content}\n\n---\n\n`;
-    }
+      if (index < FULL_CONTEXT_ARTICLES) {
+        userContent += `${article.content}\n\n---\n\n`;
+      } else {
+        const lead = article.content.split(/\n\s*\n/)[0] ?? "";
+        userContent += `${lead}\n\n_(Lead paragraph only. Read the full article at its path before deciding whether to update it.)_\n\n---\n\n`;
+      }
+    });
   }
 
   messages.push({ role: "user", content: userContent });

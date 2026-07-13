@@ -23,6 +23,15 @@ Be concise. 200-500 words per article. Summaries can be longer (up to 800 words)
 - Create a concept page when the source introduces or significantly discusses a distinct idea, framework, or pattern.
 - A [[wikilink]] implies the target deserves its own article. Use plain text for minor references that don't warrant their own page.
 
+## Expected Output Mix
+A typical source yields ONE summary article PLUS 1-3 concept/entity creates or
+updates. A compile that produces only a summary is unusual: before settling on
+that, re-examine the related articles and ask which existing concept or entity
+this source adds evidence, mechanisms, examples, or contradictions to. Producing
+zero updates across many consecutive sources indicates under-reading, not
+prudence. (A trivial or off-topic source may legitimately yield only a summary;
+if so, say why in the action "reason".)
+
 ## Update Rules
 - When updating an existing article, rewrite the full content. You MUST preserve ALL information from the existing version unless the new source explicitly contradicts it.
 - If new source contradicts existing content, note it explicitly:
